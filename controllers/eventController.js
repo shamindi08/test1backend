@@ -4,14 +4,14 @@ const { manualUpdateEventStatuses } = require('../services/eventSchedulerService
 
 // Create a new event
 const createEvent = async (req, res) => {
-    const { title, description, date, location ,organizer ,userId ,time,image} = req.body;
+    const { title, description, date, location, locationUrl, organizer ,userId ,time,image} = req.body;
 
     try {
         if (!title || !description || !date || !location || !organizer || !userId || !time || !image) {
             return res.status(400).json({ message: 'All fields are required' });
         }
 
-        const newEvent = new Event({ title, description, date, location , organizer, userId ,time,image});
+        const newEvent = new Event({ title, description, date, location, locationUrl, organizer, userId ,time,image});
         await newEvent.save();
         res.status(201).json({ message: 'Event created successfully', event: newEvent });
     } catch (error) {
@@ -63,7 +63,7 @@ const getEventsByUserId = async (req, res) => {
 // Update an event
 const updateEvent = async (req, res) => {
     const { id } = req.params;
-    const { title, description, date, location, organizer, time } = req.body;
+    const { title, description, date, location, locationUrl, organizer, time } = req.body;
 
     try {
         const event = await Event.findById(id);
@@ -74,6 +74,7 @@ const updateEvent = async (req, res) => {
         event.description = description || event.description;
         event.date = date || event.date;
         event.location = location || event.location;
+        event.locationUrl = locationUrl || event.locationUrl;
         event.organizer = organizer || event.organizer;
         event.time = time || event.time;
         await event.save(); 
@@ -157,6 +158,30 @@ const attendEvent = async (req, res) => {
         const event = await Event.findById(id);
         if (!event) {
             return res.status(404).json({ message: 'Event not found' });
+        }
+
+        // Check if event status allows registration
+        if (event.eventstatus === 'ongoing') {
+            return res.status(400).json({ message: 'Cannot join event - event is already ongoing' });
+        }
+
+        if (event.eventstatus === 'completed') {
+            return res.status(400).json({ message: 'Cannot join event - event has already completed' });
+        }
+
+        // Check if registration is at least 1 day before event
+        const now = new Date();
+        const eventDate = new Date(event.date);
+        const [hours, minutes] = event.time.split(':').map(Number);
+        eventDate.setHours(hours, minutes, 0, 0);
+        
+        const timeDifference = eventDate.getTime() - now.getTime();
+        const dayInMilliseconds = 24 * 60 * 60 * 1000; // 24 hours in milliseconds
+        
+        if (timeDifference < dayInMilliseconds) {
+            return res.status(400).json({ 
+                message: 'Cannot join event - registration must be at least 1 day before the event starts' 
+            });
         }
 
         if (event.attendees.includes(userId)) {

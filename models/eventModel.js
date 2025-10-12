@@ -6,6 +6,7 @@ const eventSchema = new mongoose.Schema({
     date: { type: Date, required: true },
     time: { type: String, required: true },
     location: { type: String, required: true },
+    locationUrl: { type: String },
     cordinates : {
         latitude: { type: Number },
         longitude: { type: Number }

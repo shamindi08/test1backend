@@ -24,14 +24,17 @@ const registerUser = async (req, res) => {
             return res.status(400).json({ message: 'Password must be at least 6 characters long' });
         }
 
-        // Phone number validation (basic)
-        const phoneRegex = /^[\d\s\-\+\(\)]+$/;
-        if (!phoneRegex.test(phone)) {
+        // Normalize phone: strip non-digits to avoid duplicates caused by formatting
+        const normalizedPhone = String(phone).replace(/\D/g, '');
+        if (!normalizedPhone || normalizedPhone.length < 7) {
             return res.status(400).json({ message: 'Invalid phone number format' });
         }
 
-        const existingUser = await User.findOne({ email });
+        // Check existing user by email OR phone
+        const existingUser = await User.findOne({ $or: [{ email }, { phone: normalizedPhone }] });
         if (existingUser) {
+            if (existingUser.email === email) return res.status(400).json({ message: 'Email already in use' });
+            if (existingUser.phone === normalizedPhone) return res.status(400).json({ message: 'Phone already in use' });
             return res.status(400).json({ message: 'User already exists' });
         }
 
@@ -44,13 +47,18 @@ const registerUser = async (req, res) => {
             lName, 
             email, 
             password: hashedPassword, 
-            phone 
+            phone: normalizedPhone 
         });
         
         await newUser.save();
         res.status(201).json({ message: 'User registered successfully' });
     } catch (error) {
         console.error('Registration error:', error);
+        // Handle duplicate key errors gracefully (race conditions or missing pre-check)
+        if (error && error.code === 11000) {
+            const dupKey = error.keyValue ? Object.keys(error.keyValue)[0] : 'field';
+            return res.status(400).json({ message: `${dupKey} already in use` });
+        }
         res.status(500).json({ message: 'Server error' });
     }
 }
@@ -155,11 +163,18 @@ const updateUser = async (req, res) => {
             }
         }
 
-        // Validate phone number if provided
+        // Validate and normalize phone number if provided
+        let normalizedPhone;
         if (phone) {
-            const phoneRegex = /^[\d\s\-\+\(\)]+$/;
-            if (!phoneRegex.test(phone)) {
+            normalizedPhone = String(phone).replace(/\D/g, '');
+            if (!normalizedPhone || normalizedPhone.length < 7) {
                 return res.status(400).json({ message: 'Invalid phone number format' });
+            }
+
+            // Check if phone is already taken by another user
+            const phoneExists = await User.findOne({ phone: normalizedPhone, _id: { $ne: userId } });
+            if (phoneExists) {
+                return res.status(400).json({ message: 'Phone already in use' });
             }
         }
 
@@ -169,7 +184,7 @@ const updateUser = async (req, res) => {
         if (fName) updateData.fName = fName;
         if (lName) updateData.lName = lName;
         if (email) updateData.email = email;
-        if (phone) updateData.phone = phone;
+    if (phone) updateData.phone = normalizedPhone;
 
         // Handle password change
         if (currentPassword || newPassword) {
@@ -206,6 +221,10 @@ const updateUser = async (req, res) => {
         });
     } catch (error) {
         console.error('Update error:', error);
+        if (error && error.code === 11000) {
+            const dupKey = error.keyValue ? Object.keys(error.keyValue)[0] : 'field';
+            return res.status(400).json({ message: `${dupKey} already in use` });
+        }
         res.status(500).json({ message: 'Server error' });
     }
 };
